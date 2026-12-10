@@ -1,0 +1,497 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Time Zone Clock</title>
+<meta name="theme-color" content="#f6f3ec">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Time Clock">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon.svg">
+<style>
+  :root {
+    --main: #FFC93C;     /* warm yellow: activity time */
+    --warn: #EF4444;     /* red: last 10 minutes */
+    --plan: #8FA3B8;     /* blue-gray: future plan */
+    --bg: #f6f3ec;
+    --ink: #1c1c1c;
+    --muted: #6b6b6b;
+    --card: #ffffff;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    background: var(--bg);
+    color: var(--ink);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    -webkit-tap-highlight-color: transparent;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  }
+  .app {
+    min-height: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 16px;
+    padding: 16px;
+  }
+  @media (orientation: landscape) and (min-width: 700px) {
+    .app { flex-direction: row; justify-content: center; align-items: center; height: 100%; }
+  }
+
+  /* Clock */
+  .clock-wrap { position: relative; display: flex; flex-direction: column; align-items: center; gap: 12px; }
+  #clock { width: min(92vw, 62vh); height: min(92vw, 62vh); display: block; }
+  body.running #clock, body.finished #clock { width: min(94vw, 80vh); height: min(94vw, 80vh); }
+  @media (orientation: landscape) and (min-width: 700px) {
+    #clock { width: min(55vw, 88vh); height: min(55vw, 88vh); }
+    body.running #clock, body.finished #clock { width: min(70vw, 90vh); height: min(70vw, 90vh); }
+  }
+
+  /* Status shown while running */
+  .status { display: none; flex-direction: column; align-items: center; gap: 10px; text-align: center; max-width: 520px; }
+  body.running .status, body.finished .status { display: flex; }
+  .phase {
+    font-size: clamp(22px, 5vw, 34px);
+    font-weight: 800;
+    padding: 8px 20px;
+    border-radius: 999px;
+    background: var(--main);
+  }
+  .phase.warn { background: var(--warn); color: #fff; }
+  .phase.plan { background: var(--plan); color: var(--ink); }
+  .phase.done { background: var(--ink); color: #fff; }
+  .note {
+    display: none;
+    background: #fff59d;
+    border-radius: 6px;
+    padding: 12px 18px;
+    font-size: clamp(18px, 4vw, 26px);
+    font-weight: 600;
+    box-shadow: 0 2px 6px rgba(0,0,0,.12);
+    transform: rotate(-1deg);
+    max-width: 90vw;
+  }
+  .note.show { display: block; }
+  .note.big { font-size: clamp(24px, 6vw, 40px); padding: 18px 26px; }
+  .ends { color: var(--muted); font-size: 16px; }
+  .stop {
+    position: fixed; top: calc(10px + env(safe-area-inset-top)); right: calc(10px + env(safe-area-inset-right));
+    display: none; border: 0; background: rgba(0,0,0,.06); color: var(--muted);
+    font-size: 15px; padding: 10px 14px; border-radius: 10px;
+  }
+  body.running .stop { display: block; }
+
+  /* Setup panel */
+  .setup {
+    width: min(100%, 460px);
+    background: var(--card);
+    border-radius: 18px;
+    padding: 18px;
+    box-shadow: 0 2px 12px rgba(0,0,0,.06);
+    display: flex; flex-direction: column; gap: 14px;
+  }
+  body.running .setup, body.finished .setup { display: none; }
+  .setup h2 { margin: 0; font-size: 15px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+  .tabs { display: grid; grid-template-columns: 1fr 1fr; background: #eee; border-radius: 12px; padding: 4px; }
+  .tabs button { border: 0; background: transparent; padding: 10px; border-radius: 9px; font-size: 16px; font-weight: 600; color: var(--muted); }
+  .tabs button.on { background: #fff; color: var(--ink); box-shadow: 0 1px 3px rgba(0,0,0,.1); }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .chip {
+    border: 2px solid #ddd; background: #fff; border-radius: 12px;
+    min-width: 64px; padding: 12px 14px; font-size: 18px; font-weight: 700;
+  }
+  .chip.on { border-color: var(--ink); background: var(--main); }
+  input[type=number], input[type=time], input[type=text] {
+    font: inherit; font-size: 18px; padding: 11px 12px; border: 2px solid #ddd; border-radius: 12px; background: #fff; color: var(--ink);
+  }
+  input[type=number] { width: 90px; }
+  input[type=text] { width: 100%; }
+  label.field { display: flex; flex-direction: column; gap: 6px; font-size: 14px; color: var(--muted); font-weight: 600; }
+  .start {
+    border: 0; background: var(--ink); color: #fff; font-size: 20px; font-weight: 800;
+    padding: 16px; border-radius: 14px;
+  }
+  .msg { color: #b42318; font-weight: 600; min-height: 1em; font-size: 15px; }
+  .preview { display: flex; height: 14px; border-radius: 7px; overflow: hidden; }
+  .preview div { height: 100%; }
+  .preview-text { font-size: 14px; color: var(--muted); }
+  .presets { display: flex; gap: 8px; flex-wrap: wrap; }
+  .preset { display: flex; align-items: stretch; border: 2px solid #ddd; border-radius: 12px; overflow: hidden; background: #fff; }
+  .preset button { border: 0; background: transparent; font-size: 16px; padding: 10px 12px; }
+  .preset .go { font-weight: 700; }
+  .preset .x { color: var(--muted); border-left: 1px solid #eee; }
+  .link { border: 0; background: none; color: var(--ink); text-decoration: underline; font-size: 15px; padding: 4px 0; align-self: flex-start; }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body class="idle">
+<div class="app">
+  <div class="clock-wrap">
+    <svg id="clock" viewBox="-100 -100 200 200" aria-label="Clock">
+      <circle r="98" fill="#d9d4c7"/>
+      <circle r="94" fill="#ffffff"/>
+      <g id="zones"></g>
+      <g id="ticks"></g>
+      <g id="numbers"></g>
+      <g id="hands"></g>
+    </svg>
+    <div class="status">
+      <div class="phase" id="phase"></div>
+      <div class="note" id="note"></div>
+      <div class="ends" id="ends"></div>
+    </div>
+  </div>
+
+  <button class="stop" id="stopBtn">Stop</button>
+
+  <form class="setup" id="setup" autocomplete="off">
+    <div class="presets" id="presets"></div>
+
+    <div class="tabs">
+      <button type="button" id="tabDur" class="on">How long</button>
+      <button type="button" id="tabEnd">Ends at</button>
+    </div>
+
+    <div id="durBox" class="row">
+      <button type="button" class="chip" data-min="15">15</button>
+      <button type="button" class="chip" data-min="30">30</button>
+      <button type="button" class="chip on" data-min="45">45</button>
+      <button type="button" class="chip" data-min="60">60</button>
+      <input type="number" id="customMin" min="5" max="60" placeholder="min" inputmode="numeric" aria-label="Custom minutes">
+    </div>
+    <div id="endBox" class="row hidden">
+      <input type="time" id="endTime" aria-label="End time">
+    </div>
+
+    <div>
+      <div class="preview" id="preview"></div>
+      <div class="preview-text" id="previewText"></div>
+    </div>
+
+    <label class="field">What's it for?
+      <input type="text" id="activity" placeholder="Video games" maxlength="30">
+    </label>
+    <label class="field">Next up (future plan)
+      <input type="text" id="nextUp" placeholder="Shut off the computer and start homework" maxlength="80">
+    </label>
+
+    <div class="msg" id="msg"></div>
+    <button type="submit" class="start">Start</button>
+    <button type="button" class="link" id="savePreset">Save as preset</button>
+  </form>
+</div>
+
+<script>
+(() => {
+  const MAX_MIN = 60, MIN_MIN = 5, PLAN_MIN = 5, WARN_MIN = 10;
+  const COLORS = { main: '#FFC93C', warn: '#EF4444', plan: '#8FA3B8' };
+  const SVGNS = 'http://www.w3.org/2000/svg';
+  const $ = id => document.getElementById(id);
+  const store = {
+    get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
+    set(k, v) { localStorage.setItem(k, JSON.stringify(v)); },
+    del(k) { localStorage.removeItem(k); }
+  };
+
+  // ---------- Zone math ----------
+  // Blue-gray is always the last 5 min. Red is 10 min when possible. Yellow gets the rest.
+  function buildZones(startMs, endMs) {
+    const total = (endMs - startMs) / 60000;
+    const planStart = endMs - PLAN_MIN * 60000;
+    const warnLen = Math.max(0, Math.min(WARN_MIN, total - PLAN_MIN));
+    const warnStart = planStart - warnLen * 60000;
+    const zones = [];
+    if (warnStart > startMs + 1000) zones.push({ kind: 'main', from: startMs, to: warnStart });
+    if (warnLen > 0) zones.push({ kind: 'warn', from: warnStart, to: planStart });
+    zones.push({ kind: 'plan', from: planStart, to: endMs });
+    return zones;
+  }
+
+  // ---------- Clock drawing ----------
+  const minuteAngle = ms => {
+    const d = new Date(ms);
+    return (d.getMinutes() + d.getSeconds() / 60 + d.getMilliseconds() / 60000) * 6;
+  };
+  const pt = (deg, r) => {
+    const a = deg * Math.PI / 180;
+    return [r * Math.sin(a), -r * Math.cos(a)];
+  };
+  const el = (tag, attrs) => {
+    const e = document.createElementNS(SVGNS, tag);
+    for (const k in attrs) e.setAttribute(k, attrs[k]);
+    return e;
+  };
+
+  function drawFace() {
+    const ticks = $('ticks'), nums = $('numbers');
+    for (let i = 0; i < 60; i++) {
+      const hour = i % 5 === 0;
+      const [x1, y1] = pt(i * 6, hour ? 81 : 86);
+      const [x2, y2] = pt(i * 6, 92);
+      ticks.appendChild(el('line', { x1, y1, x2, y2, stroke: '#1c1c1c', 'stroke-width': hour ? 2.6 : 1, 'stroke-linecap': 'round' }));
+    }
+    for (let h = 1; h <= 12; h++) {
+      const [x, y] = pt(h * 30, 66);
+      const t = el('text', {
+        x, y, 'text-anchor': 'middle', 'dominant-baseline': 'central',
+        'font-size': 19, 'font-weight': 800, fill: '#1c1c1c',
+        'font-family': 'system-ui, -apple-system, Segoe UI, Roboto, sans-serif'
+      });
+      t.textContent = h;
+      nums.appendChild(t);
+    }
+  }
+
+  function wedge(fromMs, toMs, color, r = 92) {
+    const a0 = minuteAngle(fromMs);
+    const sweep = (toMs - fromMs) / 60000 * 6;
+    if (sweep <= 0.05) return null;
+    const [x0, y0] = pt(a0, r), [x1, y1] = pt(a0 + sweep, r);
+    const d = `M0 0 L${x0} ${y0} A${r} ${r} 0 ${sweep > 180 ? 1 : 0} 1 ${x1} ${y1} Z`;
+    return el('path', { d, fill: color, stroke: '#fff', 'stroke-width': 0.8 });
+  }
+
+  function hand(len, width, color, deg, tail = 10) {
+    const g = el('g', { transform: `rotate(${deg})` });
+    g.appendChild(el('line', { x1: 0, y1: tail, x2: 0, y2: -len, stroke: '#fff', 'stroke-width': width + 3, 'stroke-linecap': 'round' }));
+    g.appendChild(el('line', { x1: 0, y1: tail, x2: 0, y2: -len, stroke: color, 'stroke-width': width, 'stroke-linecap': 'round' }));
+    return g;
+  }
+
+  function drawHands(now) {
+    const d = new Date(now);
+    const m = d.getMinutes() + d.getSeconds() / 60;
+    const h = (d.getHours() % 12) + m / 60;
+    const g = $('hands');
+    g.replaceChildren(
+      hand(50, 8, '#3a3a3a', h * 30, 8),
+      hand(84, 4.5, '#111', m * 6, 12),
+      el('circle', { r: 5.5, fill: '#111', stroke: '#fff', 'stroke-width': 1.5 })
+    );
+  }
+
+  function drawZones(session, now) {
+    const g = $('zones');
+    g.replaceChildren();
+    if (!session) return;
+    for (const z of buildZones(session.start, session.end)) {
+      const from = Math.max(z.from, now);   // only remaining time is colored
+      if (from >= z.to) continue;
+      const w = wedge(from, z.to, COLORS[z.kind]);
+      if (w) g.appendChild(w);
+    }
+  }
+
+  // ---------- Session state ----------
+  let session = store.get('tzc.session', null);   // {start, end, activity, note}
+  let finished = store.get('tzc.finished', null);
+
+  const fmtTime = ms => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+
+  function setMode(mode) {
+    document.body.className = mode;
+  }
+
+  function render() {
+    const now = Date.now();
+    drawHands(now);
+
+    if (session && now >= session.end) {
+      finished = { activity: session.activity, note: session.note };
+      store.set('tzc.finished', finished);
+      session = null;
+      store.del('tzc.session');
+      releaseWake();
+    }
+
+    drawZones(session, now);
+
+    const phase = $('phase'), note = $('note'), ends = $('ends');
+    if (session) {
+      setMode('running');
+      const z = buildZones(session.start, session.end).find(z => now >= z.from && now < z.to) || { kind: 'main' };
+      phase.className = 'phase' + (z.kind === 'main' ? '' : ' ' + z.kind);
+      const activity = session.activity || 'Activity';
+      phase.textContent = z.kind === 'main' ? `${activity} time`
+                        : z.kind === 'warn' ? 'Last 10 minutes'
+                        : 'Future plan time';
+      note.textContent = session.note ? 'Next: ' + session.note : '';
+      note.classList.toggle('show', !!session.note);
+      note.classList.toggle('big', z.kind === 'plan');
+      ends.textContent = `Ends at ${fmtTime(session.end)}`;
+    } else if (finished) {
+      setMode('finished');
+      phase.className = 'phase done';
+      phase.textContent = "Time's up!";
+      note.textContent = finished.note ? 'Next: ' + finished.note : 'Time for the next thing.';
+      note.classList.add('show', 'big');
+      ends.innerHTML = '<button class="start" id="doneBtn" type="button" style="min-width:160px">Done</button>';
+      $('doneBtn').onclick = () => { finished = null; store.del('tzc.finished'); render(); };
+    } else {
+      setMode('idle');
+      drawPreview();
+    }
+  }
+
+  // ---------- Wake lock (keep phone/tablet screen on) ----------
+  let wakeLock = null;
+  async function requestWake() {
+    try { if ('wakeLock' in navigator && !wakeLock) {
+      wakeLock = await navigator.wakeLock.request('screen');
+      wakeLock.addEventListener('release', () => { wakeLock = null; });
+    } } catch { /* not supported or denied */ }
+  }
+  function releaseWake() { if (wakeLock) { wakeLock.release(); wakeLock = null; } }
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') { if (session) requestWake(); render(); }
+  });
+
+  // ---------- Setup form ----------
+  let mode = 'duration';
+  let minutes = 45;
+
+  const chips = [...document.querySelectorAll('.chip')];
+  function selectMinutes(n) {
+    minutes = n;
+    chips.forEach(c => c.classList.toggle('on', +c.dataset.min === n));
+    $('customMin').value = chips.some(c => +c.dataset.min === n) ? '' : n;
+    drawPreview();
+  }
+  chips.forEach(c => c.onclick = () => selectMinutes(+c.dataset.min));
+  $('customMin').oninput = e => {
+    const n = parseInt(e.target.value, 10);
+    chips.forEach(c => c.classList.remove('on'));
+    minutes = isNaN(n) ? null : n;
+    drawPreview();
+  };
+  function setTab(m) {
+    mode = m;
+    $('tabDur').classList.toggle('on', m === 'duration');
+    $('tabEnd').classList.toggle('on', m === 'end');
+    $('durBox').classList.toggle('hidden', m !== 'duration');
+    $('endBox').classList.toggle('hidden', m !== 'end');
+    if (m === 'end' && !$('endTime').value) {
+      const d = new Date(Date.now() + 45 * 60000);
+      d.setMinutes(Math.ceil(d.getMinutes() / 5) * 5);
+      $('endTime').value = d.toTimeString().slice(0, 5);
+    }
+    drawPreview();
+  }
+  $('tabDur').onclick = () => setTab('duration');
+  $('tabEnd').onclick = () => setTab('end');
+  $('endTime').oninput = drawPreview;
+
+  // Returns {start, end} or {error}
+  function plan(cfg, now = Date.now()) {
+    if (cfg.mode === 'end') {
+      if (!cfg.endTime) return { error: 'Pick an end time.' };
+      const [hh, mm] = cfg.endTime.split(':').map(Number);
+      const end = new Date(now); end.setHours(hh, mm, 0, 0);
+      let endMs = end.getTime();
+      if (endMs <= now) endMs += 24 * 3600 * 1000;
+      const total = (endMs - now) / 60000;
+      if (total > MAX_MIN) return { error: `That's ${Math.round(total)} minutes away. Pick an end time within 60 minutes.` };
+      if (total < MIN_MIN) return { error: 'End time is less than 5 minutes away.' };
+      return { start: now, end: endMs };
+    }
+    const n = cfg.minutes;
+    if (!n || n < MIN_MIN || n > MAX_MIN) return { error: 'Choose between 5 and 60 minutes.' };
+    return { start: now, end: now + n * 60000 };
+  }
+
+  const currentCfg = () => ({
+    mode, minutes, endTime: $('endTime').value,
+    activity: $('activity').value.trim(), note: $('nextUp').value.trim()
+  });
+
+  function drawPreview() {
+    const p = plan(currentCfg());
+    const bar = $('preview'), txt = $('previewText');
+    bar.replaceChildren();
+    $('msg').textContent = p.error || '';
+    if (p.error) { txt.textContent = ''; return; }
+    const total = (p.end - p.start) / 60000;
+    const parts = buildZones(p.start, p.end).map(z => ({ kind: z.kind, min: (z.to - z.from) / 60000 }));
+    for (const part of parts) {
+      const d = document.createElement('div');
+      d.style.width = (part.min / total * 100) + '%';
+      d.style.background = COLORS[part.kind];
+      bar.appendChild(d);
+    }
+    const label = { main: 'yellow', warn: 'red', plan: 'blue-gray' };
+    txt.textContent = parts.map(x => `${Math.round(x.min)} ${label[x.kind]}`).join(' + ') + ` · ends ${fmtTime(p.end)}`;
+  }
+
+  function start(cfg) {
+    const p = plan(cfg);
+    if (p.error) { $('msg').textContent = p.error; return; }
+    session = { start: p.start, end: p.end, activity: cfg.activity || 'Video games', note: cfg.note };
+    finished = null;
+    store.set('tzc.session', session);
+    store.del('tzc.finished');
+    requestWake();
+    render();
+  }
+
+  $('setup').onsubmit = e => { e.preventDefault(); start(currentCfg()); };
+  $('stopBtn').onclick = () => {
+    if (!confirm('Stop this session?')) return;
+    session = null; store.del('tzc.session'); releaseWake(); render();
+  };
+
+  // ---------- Presets ----------
+  const DEFAULT_PRESETS = [
+    { name: 'Video games', mode: 'duration', minutes: 45, activity: 'Video games', note: 'Dinner' },
+    { name: 'TV', mode: 'duration', minutes: 30, activity: 'TV', note: 'Homework' }
+  ];
+  let presets = store.get('tzc.presets', DEFAULT_PRESETS);
+
+  function drawPresets() {
+    const box = $('presets');
+    box.replaceChildren();
+    presets.forEach((p, i) => {
+      const wrap = document.createElement('div');
+      wrap.className = 'preset';
+      const go = document.createElement('button');
+      go.type = 'button'; go.className = 'go';
+      go.textContent = `▶ ${p.name} · ${p.mode === 'end' ? 'til ' + p.endTime : p.minutes + ' min'}`;
+      go.onclick = () => start(p);
+      const x = document.createElement('button');
+      x.type = 'button'; x.className = 'x'; x.textContent = '✕';
+      x.setAttribute('aria-label', 'Delete ' + p.name);
+      x.onclick = () => {
+        if (!confirm(`Delete preset "${p.name}"?`)) return;
+        presets.splice(i, 1); store.set('tzc.presets', presets); drawPresets();
+      };
+      wrap.append(go, x);
+      box.appendChild(wrap);
+    });
+  }
+
+  $('savePreset').onclick = () => {
+    const cfg = currentCfg();
+    const p = plan(cfg);
+    if (p.error && cfg.mode === 'duration') { $('msg').textContent = p.error; return; }
+    const name = prompt('Preset name?', cfg.activity || 'Video games');
+    if (!name) return;
+    presets.push({ name: name.trim(), ...cfg });
+    store.set('tzc.presets', presets);
+    drawPresets();
+  };
+
+  // ---------- Go ----------
+  drawFace();
+  drawPresets();
+  selectMinutes(45);
+  if (session) requestWake();
+  render();
+  setInterval(render, 1000);
+})();
+</script>
+</body>
+</html>
