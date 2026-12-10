@@ -1,4 +1,4 @@
-# Time Zone Clock
+# ADHD-friendly clock
 
 An analog clock with colored time zones to help kids see time passing.
 
