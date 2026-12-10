@@ -26,7 +26,7 @@ Painted as wedges on the clock face, starting at the current minute-hand positio
 
 | Zone | Default length | Color | Meaning |
 |---|---|---|---|
-| Main | 30 min (or remainder) | Yellow/orange | Activity time (e.g. video games) |
+| Main | 30 min (or remainder) | Warm yellow | Activity time (e.g. video games) |
 | Warning | 10 min | Red | Last 10 minutes |
 | Future plan | 5 min | Blue-gray | Turn off, get ready for next task |
 
@@ -39,8 +39,11 @@ Two ways, parent's choice:
 - **Duration:** quick buttons (15, 30, 45, 60 min) plus a custom value.
 - **End time:** pick a clock time (e.g. 5:00). App works backward: blue-gray is the last 5 min, red the 10 before that, yellow fills the rest from now.
 
-Rules when total is short:
-- Under 15 min: shrink or drop zones in order (main first, then warning). Exact rule in open questions.
+Rules for session length:
+- Maximum 60 min in v1 (zones would overlap if the minute hand laps the clock). End times more than 60 min away are rejected with a clear message.
+- Minimum 5 min.
+- Blue-gray is always the last 5 min. Red is 10 min whenever possible. Yellow gets the rest.
+- Under 15 min: keep 5 min blue-gray, red gets whatever is left (up to 10), yellow is dropped. Example: 12 min = 7 red + 5 blue-gray.
 
 ### 3.4 Future plan note
 - Optional text label (like the sticky note in the photo): "Shut off computer and start homework."
@@ -55,13 +58,15 @@ Rules when total is short:
 - Running: clock with zones, setup panel hidden, small Stop/Edit button.
 - Finished: zones cleared, gentle "Time's up" message with the note.
 
-### 3.7 Optional cues (phase 2)
-- Soft chime at zone changes (off by default).
-- Screen stays awake while running (Wake Lock API).
+### 3.7 Screen and cues
+- v1: screen stays awake while a session is running (Wake Lock API). Needed because phones and tablets dim and lock.
+- Phase 2: soft chime at zone changes (off by default).
 
 ## 4. Non-functional requirements
 
-- Runs in any modern browser on PC, tablet, phone. Works full screen.
+- Target device: a dedicated phone or tablet propped near the activity. Works in portrait and landscape; clock fills the screen.
+- Touch-friendly setup controls (large buttons). Also works on desktop browsers.
+- Add to Home Screen support so it opens full screen like an app.
 - No login, no server, no data leaves the device.
 - Works offline after first load (installable PWA, phase 2).
 - Calm visual design: no flashing, no countdown digits by default.
@@ -82,14 +87,14 @@ Rules when total is short:
 3. **Setup panel:** duration buttons, custom duration, end-time picker, Start/Stop.
 4. **Future plan note** and finished state.
 5. **Persistence:** restore running session on reload; save presets.
-6. **Polish:** full-screen mode, large-screen layout, color tweaks for contrast.
+6. **Phone/tablet polish:** wake lock, portrait and landscape layouts, Add to Home Screen, contrast check.
 7. **Deploy** to GitHub Pages and test on the actual device your son uses.
-8. **Phase 2:** chimes, wake lock, offline/PWA.
+8. **Phase 2:** chimes, offline support.
 
-## 7. Open questions
+## 7. Decisions
 
-1. **Sessions over 60 minutes:** the minute hand laps the clock, so zones would overlap. Options: cap at 60 min, or draw zones on the hour track instead for long sessions. Recommendation: cap at 60 min for v1.
-2. **Short sessions (under 15 min):** keep the 5-min blue-gray and shrink red, or scale all three proportionally? Recommendation: always keep 5 min blue-gray, then up to 10 min red, rest yellow.
-3. **Zone lengths:** fixed 10 and 5, or adjustable per preset?
-4. **Colors:** yellow or orange for the main zone? (Photo uses orange main, yellow future plan; your description says blue-gray for the last 5.)
-5. **Device:** what will the clock run on (separate tablet, same PC as the games, TV)? Affects layout and whether to add sound.
+1. Sessions capped at 60 min in v1.
+2. Under 15 min: 5 min blue-gray is always kept.
+3. Main zone color: warm yellow.
+4. Red and blue-gray stay 10 and 5 min whenever possible.
+5. Runs on a separate phone or tablet.
