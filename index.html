@@ -125,6 +125,9 @@
   .preset button { border: 0; background: transparent; font-size: 16px; padding: 10px 12px; }
   .preset .go { font-weight: 700; }
   .preset .x { color: var(--muted); border-left: 1px solid #eee; }
+  .toggle { display: flex; align-items: center; gap: 10px; font-size: 16px; font-weight: 600; }
+  .toggle input { width: 24px; height: 24px; accent-color: var(--ink); }
+  .toggle .link { margin-left: auto; }
   .link { border: 0; background: none; color: var(--ink); text-decoration: underline; font-size: 15px; padding: 4px 0; align-self: flex-start; }
   .hidden { display: none !important; }
 </style>
@@ -178,6 +181,11 @@
     </label>
     <label class="field">Next up (future plan)
       <input type="text" id="nextUp" placeholder="Shut off the computer and start homework" maxlength="80">
+    </label>
+
+    <label class="toggle">
+      <input type="checkbox" id="chimeOn"> Soft chime when the color changes
+      <button type="button" class="link" id="chimeTest">Test</button>
     </label>
 
     <div class="msg" id="msg"></div>
@@ -297,17 +305,62 @@
     document.body.className = mode;
   }
 
+  // ---------- Soft chime (Web Audio, no sound files) ----------
+  let audio = null;
+  function unlockAudio() {
+    // iOS only allows sound after a tap, so this runs on Start and on any touch.
+    try {
+      audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+      if (audio.state === 'suspended') audio.resume();
+    } catch { audio = null; }
+  }
+  function bell(freq, at, len = 2.2, vol = 0.22) {
+    const t = audio.currentTime + at;
+    const out = audio.createGain();
+    out.gain.setValueAtTime(0.0001, t);
+    out.gain.exponentialRampToValueAtTime(vol, t + 0.02);
+    out.gain.exponentialRampToValueAtTime(0.0001, t + len);
+    out.connect(audio.destination);
+    for (const [mult, g] of [[1, 1], [2, 0.25], [3, 0.08]]) {
+      const o = audio.createOscillator(), og = audio.createGain();
+      o.type = 'sine'; o.frequency.value = freq * mult; og.gain.value = g;
+      o.connect(og).connect(out);
+      o.start(t); o.stop(t + len + 0.05);
+    }
+  }
+  const CHIMES = {
+    warn: [[784, 0], [659, 0.45]],                 // two notes: red starts
+    plan: [[659, 0], [523, 0.45], [392, 0.9]],     // three notes: blue-gray starts
+    done: [[523, 0, 3.5], [659, 0.05, 3.5], [784, 0.1, 3.5]]  // soft chord: time's up
+  };
+  function chime(kind) {
+    if (!CHIMES[kind]) return;
+    unlockAudio();
+    if (!audio) return;
+    for (const [f, at, len] of CHIMES[kind]) bell(f, at, len);
+  }
+  let lastKind = null;
+  document.addEventListener('pointerdown', unlockAudio, { passive: true });
+
   function render() {
     const now = Date.now();
     drawHands(now);
 
     if (session && now >= session.end) {
-      finished = { activity: session.activity, note: session.note };
+      finished = { activity: session.activity, note: session.note, chime: session.chime };
       store.set('tzc.finished', finished);
       session = null;
       store.del('tzc.session');
       releaseWake();
     }
+
+    // Chime when the zone changes (not on first load or after a reload)
+    const kind = session
+      ? (buildZones(session.start, session.end).find(z => now >= z.from && now < z.to) || { kind: 'main' }).kind
+      : finished ? 'done' : null;
+    if (lastKind && kind && kind !== lastKind && kind !== 'main' &&
+        (session ? session.chime : finished && finished.chime)) chime(kind);
+    lastKind = kind;
 
     drawZones(session, now);
 
@@ -430,7 +483,8 @@
   function start(cfg) {
     const p = plan(cfg);
     if (p.error) { $('msg').textContent = p.error; return; }
-    session = { start: p.start, end: p.end, activity: cfg.activity || 'Video games', note: cfg.note };
+    unlockAudio();
+    session = { start: p.start, end: p.end, activity: cfg.activity || 'Video games', note: cfg.note, chime: $('chimeOn').checked };
     finished = null;
     store.set('tzc.session', session);
     store.del('tzc.finished');
@@ -485,6 +539,10 @@
   };
 
   // ---------- Go ----------
+  $('chimeOn').checked = store.get('tzc.chime', false);
+  $('chimeOn').onchange = e => store.set('tzc.chime', e.target.checked);
+  $('chimeTest').onclick = e => { e.preventDefault(); chime('plan'); };
+
   drawFace();
   drawPresets();
   selectMinutes(45);

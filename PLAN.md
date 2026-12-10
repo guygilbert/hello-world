@@ -60,7 +60,7 @@ Rules for session length:
 
 ### 3.7 Screen and cues
 - v1: screen stays awake while a session is running (Wake Lock API). Needed because phones and tablets dim and lock.
-- Phase 2: soft chime at zone changes (off by default).
+- Soft chime at zone changes (off by default): two notes when red starts, three when blue-gray starts, a soft chord at the end. Added after v1.
 
 ## 4. Non-functional requirements
 
@@ -89,7 +89,7 @@ Rules for session length:
 5. **Persistence:** restore running session on reload; save presets.
 6. **Phone/tablet polish:** wake lock, portrait and landscape layouts, Add to Home Screen, contrast check.
 7. **Deploy** to GitHub Pages and test on the actual device your son uses.
-8. **Phase 2:** chimes, offline support.
+8. **Phase 2:** offline support. (Chimes done.)
 
 ## 7. Decisions
 
